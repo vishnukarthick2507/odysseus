@@ -31,7 +31,7 @@ Project states: \`active\`, \`paused\`, \`archived\`.
 
 ## Safety boundary
 
-Workspace provisioning creates only an empty directory under the application-managed root. This foundation does **not** mount workspaces into agents, run shell/Python commands, invoke agents, or enable autonomous code changes. Those capabilities must be added only after a separately reviewed workspace registry, approval model, and enforcing containment boundary are implemented and tested. Do not weaken Odysseus containment to make factory execution appear functional.
+Workspace provisioning creates only an empty directory under the application-managed root. This foundation does **not** mount workspaces into agents, run shell/Python commands, invoke agents, or enable autonomous code changes. Agent access and execution must be added only after a separately reviewed approval model and enforcing containment boundary are implemented and tested. Do not weaken Odysseus containment to make factory execution appear functional.
 
 ## Next implementation stages
 
