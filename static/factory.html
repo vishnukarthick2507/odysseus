@@ -15,10 +15,20 @@
       <aside class="panel"><div class="panel-head"><h3>Projects</h3><button id="new-project" class="button">＋ New</button></div><div id="project-list" class="project-list"><p class="muted">Loading projects…</p></div></aside>
       <section class="panel detail"><div id="empty-state" class="empty"><div class="symbol">✳</div><h3>Your next product starts here</h3><p>Create a project to organise its roadmap, tasks and decisions.</p><button id="empty-create" class="button">Create project</button></div>
         <div id="project-view" hidden><div class="project-heading"><div><p class="eyebrow">SELECTED PROJECT</p><h2 id="project-name"></h2><p id="project-description" class="muted"></p></div><div class="workspace-control"><span id="workspace-state" class="muted">Workspace not provisioned</span><button id="workspace-create" class="button secondary" type="button">Create workspace</button><select id="project-status" aria-label="Project status"><option value="active">Active</option><option value="paused">Paused</option><option value="archived">Archived</option></select></div></div>
-          <div class="tabs"><button class="tab active" data-tab="tasks">Tasks</button><button class="tab" data-tab="memory">Project memory</button><button class="tab" data-tab="activity">Activity</button><button class="tab" data-tab="approvals">Approvals</button></div>
+          <div class="tabs"><button class="tab active" data-tab="tasks">Tasks</button><button class="tab" data-tab="memory">Project memory</button><button class="tab" data-tab="activity">Activity</button><button class="tab" data-tab="approvals">Approvals</button><button class="tab" data-tab="runs">Runs</button></div>
           <div id="tasks-pane"><form id="task-form" class="task-form"><input id="task-title" maxlength="240" placeholder="Add a task…" required><select id="task-role"><option value="">Unassigned</option><option>Product Manager</option><option>UI/UX Designer</option><option>Frontend Developer</option><option>Backend Developer</option><option>Database Engineer</option><option>QA Engineer</option><option>Security Engineer</option><option>Documentation</option><option>DevOps</option></select><select id="task-priority" aria-label="Priority"><option value="3">Normal</option><option value="1">Urgent</option><option value="2">High</option><option value="4">Low</option><option value="5">Lowest</option></select><button class="button">Add task</button></form><div id="task-list" class="task-list"></div></div>
           <div id="memory-pane" hidden><form id="memory-form" class="memory-form"><textarea id="memory-content" maxlength="12000" placeholder="Record an architecture decision, requirement or important project detail…" required></textarea><div class="memory-actions"><input id="memory-category" maxlength="60" value="decision" aria-label="Memory category"><button class="button">Save note</button></div></form><div id="memory-list" class="memory-list"></div></div>
           <div id="activity-pane" hidden><div id="activity-list" class="memory-list"><p class="muted">Select Activity to view project history.</p></div></div>
+
+          <div id="runs-pane" hidden>
+            <form id="run-form" class="memory-form">
+              <input id="run-title" maxlength="160" placeholder="Run name (e.g. Build school portal MVP)" required>
+              <textarea id="run-objective" maxlength="8000" placeholder="Describe the outcome and acceptance criteria…" required></textarea>
+              <textarea id="run-steps" maxlength="6000" placeholder="One planned step per line:&#10;Product Manager — Confirm requirements&#10;UI/UX Designer — Create screen flows&#10;Frontend Developer — Build interface&#10;Backend Developer — Implement API&#10;QA Engineer — Verify acceptance criteria" required></textarea>
+              <div class="memory-actions"><span class="muted">Creates a plan and progress tracker only. No agents or commands run.</span><button class="button">Create run plan</button></div>
+            </form>
+            <div id="run-list" class="memory-list"><p class="muted">No run plans yet.</p></div>
+          </div>
           <div id="approvals-pane" hidden>
             <form id="approval-form" class="memory-form">
               <input id="approval-title" maxlength="160" placeholder="What needs approval?" required>
