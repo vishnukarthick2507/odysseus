@@ -70,7 +70,7 @@ def initialize():
             ON factory_memory(owner, project_id, created_at);
         CREATE TABLE IF NOT EXISTS factory_events (
             id TEXT PRIMARY KEY, owner TEXT NOT NULL,
-            project_id TEXT NOT NULL REFERENCES factory_projects(id) ON DELETE CASCADE,
+            project_id TEXT NOT NULL,
             event_type TEXT NOT NULL, summary TEXT NOT NULL,
             details_json TEXT NOT NULL DEFAULT '{}',
             created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
