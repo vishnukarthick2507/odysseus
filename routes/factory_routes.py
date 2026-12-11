@@ -59,8 +59,8 @@ def setup_factory_routes():
     def status(request: Request):
         _owner(request)
         return {"enabled": True, "execution_enabled": False,
-                "capabilities": ["projects", "tasks", "project_memory"],
-                "next_stage": "workspace_registry_and_containment"}
+                "capabilities": ["projects", "tasks", "project_memory", "managed_workspaces"],
+                "next_stage": "isolated_execution_boundary"}
 
     @router.get("/projects")
     def projects(request: Request):
