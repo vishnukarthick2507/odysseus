@@ -88,6 +88,30 @@ def initialize():
         );
         CREATE INDEX IF NOT EXISTS ix_factory_approvals_project
             ON factory_approvals(owner, project_id, status, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS factory_runs (
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL, project_id TEXT NOT NULL,
+            title TEXT NOT NULL, objective TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planned',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+            updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')), finished_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS ix_factory_runs_project ON factory_runs(owner,project_id,created_at DESC);
+        CREATE TABLE IF NOT EXISTS factory_run_steps (
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL, project_id TEXT NOT NULL, run_id TEXT NOT NULL,
+            step_order INTEGER NOT NULL, role TEXT NOT NULL, title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending',
+            output_summary TEXT NOT NULL DEFAULT '', error_summary TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+            updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+            UNIQUE(run_id,step_order)
+        );
+        CREATE INDEX IF NOT EXISTS ix_factory_run_steps ON factory_run_steps(owner,run_id,step_order);
+        CREATE TABLE IF NOT EXISTS factory_run_logs (
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL, project_id TEXT NOT NULL, run_id TEXT NOT NULL,
+            step_id TEXT, level TEXT NOT NULL, message TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+        );
+        CREATE INDEX IF NOT EXISTS ix_factory_run_logs ON factory_run_logs(owner,run_id,created_at DESC);
         """)
 
 
@@ -357,3 +381,77 @@ def decide_approval(owner: str, approval_id: str, reviewer: str,
             "SELECT * FROM factory_approvals WHERE owner=? AND id=?",
             (owner, approval_id),
         ).fetchone())
+
+_RUN_STEP_STATES = {"pending", "in_progress", "completed", "failed", "skipped"}
+
+
+def create_run(owner, project_id, title, objective, steps):
+    title, objective = title.strip(), objective.strip()
+    if not title or not objective: raise ValueError("Run title and objective cannot be empty.")
+    if not isinstance(steps,list) or not 1 <= len(steps) <= 30: raise ValueError("A run must contain 1-30 steps.")
+    if not get_project(owner,project_id): return None
+    prepared=[]
+    for i,step in enumerate(steps):
+        name=str(step.get("title","")).strip()
+        if not name: raise ValueError("Run step titles cannot be empty.")
+        prepared.append((str(uuid.uuid4()),i,str(step.get("role","Factory")).strip()[:80] or "Factory",
+                         name[:200],str(step.get("description","")).strip()[:2000]))
+    rid=str(uuid.uuid4()); initialize()
+    with _connect() as db:
+        db.execute("INSERT INTO factory_runs(id,owner,project_id,title,objective) VALUES(?,?,?,?,?)",
+                   (rid,owner,project_id,title[:160],objective[:8000]))
+        db.executemany("INSERT INTO factory_run_steps(id,owner,project_id,run_id,step_order,role,title,description) VALUES(?,?,?,?,?,?,?,?)",
+                       [(sid,owner,project_id,rid,i,role,name,desc) for sid,i,role,name,desc in prepared])
+        db.execute("INSERT INTO factory_run_logs(id,owner,project_id,run_id,level,message) VALUES(?,?,?,?,?,?)",
+                   (str(uuid.uuid4()),owner,project_id,rid,"info","Plan created; no agent or command executed."))
+    return get_run(owner,rid)
+
+
+def get_run(owner, run_id):
+    initialize()
+    with _connect() as db:
+        run=_dict(db.execute("SELECT * FROM factory_runs WHERE owner=? AND id=?",(owner,run_id)).fetchone())
+        if not run: return None
+        run["steps"]=[dict(x) for x in db.execute("SELECT * FROM factory_run_steps WHERE owner=? AND run_id=? ORDER BY step_order",(owner,run_id)).fetchall()]
+        run["logs"]=[dict(x) for x in db.execute("SELECT * FROM factory_run_logs WHERE owner=? AND run_id=? ORDER BY created_at DESC,rowid DESC LIMIT 100",(owner,run_id)).fetchall()]
+        return run
+
+
+def list_runs(owner,project_id,limit=25):
+    initialize(); limit=max(1,min(int(limit),100))
+    with _connect() as db:
+        ids=db.execute("SELECT id FROM factory_runs WHERE owner=? AND project_id=? ORDER BY created_at DESC,rowid DESC LIMIT ?",(owner,project_id,limit)).fetchall()
+    return [get_run(owner,x["id"]) for x in ids]
+
+
+def update_run_step(owner,run_id,step_id,status,output_summary="",error_summary=""):
+    if status not in _RUN_STEP_STATES: raise ValueError("Invalid run step status.")
+    initialize()
+    with _connect() as db:
+        run=db.execute("SELECT * FROM factory_runs WHERE owner=? AND id=?",(owner,run_id)).fetchone()
+        step=db.execute("SELECT * FROM factory_run_steps WHERE owner=? AND run_id=? AND id=?",(owner,run_id,step_id)).fetchone()
+        if not run or not step: return None
+        if run["status"] in {"completed","failed","cancelled"}: raise ValueError("Run is already closed.")
+        now=datetime.now(timezone.utc).isoformat()
+        db.execute("UPDATE factory_run_steps SET status=?,output_summary=?,error_summary=?,updated_at=? WHERE owner=? AND run_id=? AND id=?",
+                   (status,output_summary.strip()[:4000],error_summary.strip()[:4000],now,owner,run_id,step_id))
+        states=[x["status"] for x in db.execute("SELECT status FROM factory_run_steps WHERE owner=? AND run_id=?",(owner,run_id)).fetchall()]
+        rs="completed" if all(x in {"completed","skipped"} for x in states) else "failed" if "failed" in states else "in_progress" if "in_progress" in states else "planned"
+        db.execute("UPDATE factory_runs SET status=?,updated_at=?,finished_at=? WHERE owner=? AND id=?",(rs,now,now if rs in {"completed","failed"} else None,owner,run_id))
+        db.execute("INSERT INTO factory_run_logs(id,owner,project_id,run_id,step_id,level,message) VALUES(?,?,?,?,?,?,?)",
+                   (str(uuid.uuid4()),owner,run["project_id"],run_id,step_id,"error" if status=="failed" else "info","Step status recorded: "+status))
+    return get_run(owner,run_id)
+
+
+def cancel_run(owner,run_id):
+    initialize()
+    with _connect() as db:
+        run=db.execute("SELECT * FROM factory_runs WHERE owner=? AND id=?",(owner,run_id)).fetchone()
+        if not run: return None
+        if run["status"] in {"completed","failed","cancelled"}: raise ValueError("Run is already closed.")
+        now=datetime.now(timezone.utc).isoformat()
+        db.execute("UPDATE factory_runs SET status='cancelled',updated_at=?,finished_at=? WHERE owner=? AND id=?",(now,now,owner,run_id))
+        db.execute("UPDATE factory_run_steps SET status='skipped',updated_at=? WHERE owner=? AND run_id=? AND status IN ('pending','in_progress')",(now,owner,run_id))
+        db.execute("INSERT INTO factory_run_logs(id,owner,project_id,run_id,level,message) VALUES(?,?,?,?,?,?)",
+                   (str(uuid.uuid4()),owner,run["project_id"],run_id,"warning","Tracker cancelled; no process was stopped because execution is not attached."))
+    return get_run(owner,run_id)
