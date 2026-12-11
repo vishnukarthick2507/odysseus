@@ -29,6 +29,23 @@ Task states: \`backlog\`, \`planned\`, \`in_progress\`, \`blocked\`, \`review\`,
 
 Project states: \`active\`, \`paused\`, \`archived\`.
 
+## Run manager
+
+- Projects can hold ordered run plans with a bounded list of specialist steps.
+- Run progress, step outcomes, summaries and a bounded activity log are persisted in the factory database.
+- Runs are trackers only: creating, updating or cancelling a run never invokes an agent, starts a process, changes workspace files or grants access.
+- Approval decisions remain review records; they do not authorize execution.
+
+Run states: `planned`, `in_progress`, `completed`, `failed`, `cancelled`.
+Step states: `pending`, `in_progress`, `completed`, `failed`, `skipped`.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET, POST | `/api/factory/projects/{project_id}/runs` | List or create run plans |
+| GET | `/api/factory/runs/{run_id}` | Read a run and its steps/logs |
+| PATCH | `/api/factory/runs/{run_id}/steps/{step_id}` | Record step progress |
+| POST | `/api/factory/runs/{run_id}/cancel` | Close a run tracker |
+
 ## Safety boundary
 
 Workspace provisioning creates only an empty directory under the application-managed root. This foundation does **not** mount workspaces into agents, run shell/Python commands, invoke agents, or enable autonomous code changes. Agent access and execution must be added only after a separately reviewed approval model and enforcing containment boundary are implemented and tested. Do not weaken Odysseus containment to make factory execution appear functional.
