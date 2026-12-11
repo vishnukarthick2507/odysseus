@@ -69,7 +69,11 @@ def setup_factory_routes():
     @router.post("/projects", status_code=201)
     def create_project(body: ProjectCreate, request: Request):
         try:
-            return store.create_project(_owner(request), body.name, body.slug, body.description)
+            owner = _owner(request)
+            project = store.create_project(owner, body.name, body.slug, body.description)
+            store.record_event(owner, project["id"], "project.created", "Project created",
+                               {"slug": project["slug"]})
+            return project
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         except Exception as exc:
@@ -92,11 +96,14 @@ def setup_factory_routes():
             raise HTTPException(status_code=400, detail=str(exc))
         if not project:
             raise HTTPException(status_code=404, detail="Project not found.")
+        store.record_event(_owner(request), project_id, "project.updated", "Project settings updated",
+                           {"changed_fields": sorted(body.model_dump(exclude_unset=True).keys())})
         return project
 
     @router.delete("/projects/{project_id}")
     def delete_project(project_id: str, request: Request):
-        if not store.delete_project(_owner(request), project_id):
+        owner = _owner(request)
+        if not store.delete_project(owner, project_id):
             raise HTTPException(status_code=404, detail="Project not found.")
         return {"deleted": True}
 
@@ -105,7 +112,11 @@ def setup_factory_routes():
     def create_workspace(project_id: str, request: Request):
         owner = _owner(request)
         try:
-            return provision_project_workspace(owner, project_id)
+            result = provision_project_workspace(owner, project_id)
+            store.record_event(owner, project_id, "workspace.provisioned",
+                               "Managed workspace provisioned",
+                               {"created": result.get("created", False)})
+            return result
         except LookupError as exc:
             raise HTTPException(status_code=404, detail=str(exc))
         except WorkspaceError as exc:
@@ -139,6 +150,9 @@ def setup_factory_routes():
             raise HTTPException(status_code=400, detail=str(exc))
         if not task:
             raise HTTPException(status_code=404, detail="Project not found.")
+        store.record_event(_owner(request), project_id, "task.created", "Task created",
+                           {"task_id": task["id"], "title": task["title"],
+                            "priority": task["priority"]})
         return task
 
     @router.patch("/tasks/{task_id}")
@@ -149,6 +163,11 @@ def setup_factory_routes():
             raise HTTPException(status_code=400, detail=str(exc))
         if not task:
             raise HTTPException(status_code=404, detail="Task not found.")
+        project = store.get_project(_owner(request), task["project_id"])
+        if project:
+            store.record_event(_owner(request), task["project_id"], "task.updated",
+                               "Task updated", {"task_id": task_id,
+                               "changed_fields": sorted(body.model_dump(exclude_unset=True).keys())})
         return task
 
     @router.get("/projects/{project_id}/memory")
@@ -163,6 +182,15 @@ def setup_factory_routes():
         item = store.add_memory(_owner(request), project_id, body.content, body.category)
         if not item:
             raise HTTPException(status_code=404, detail="Project not found.")
+        store.record_event(_owner(request), project_id, "memory.added", "Project memory note added",
+                           {"category": item["category"], "memory_id": item["id"]})
         return item
+
+    @router.get("/projects/{project_id}/activity")
+    def activity(project_id: str, request: Request, limit: int = 50):
+        owner = _owner(request)
+        if not store.get_project(owner, project_id):
+            raise HTTPException(status_code=404, detail="Project not found.")
+        return {"events": store.list_events(owner, project_id, limit)}
 
     return router
