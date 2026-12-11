@@ -154,3 +154,40 @@ def test_factory_approval_validation_and_project_isolation(tmp_path, monkeypatch
     assert factory_store.create_approval(
         "alice", "missing", "Test", "other", "Details", "alice"
     ) is None
+
+
+def test_factory_run_plan_progress_and_owner_isolation(tmp_path, monkeypatch):
+    monkeypatch.setattr(factory_store, "DB_PATH", tmp_path / "factory.db")
+    project = factory_store.create_project("alice", "School Portal", "school-portal")
+    run = factory_store.create_run("alice", project["id"], "MVP build", "Build and verify an MVP", [
+        {"role": "Product Manager", "title": "Confirm requirements"},
+        {"role": "QA Engineer", "title": "Write acceptance tests"},
+    ])
+    assert run["status"] == "planned"
+    assert len(run["steps"]) == 2
+    assert factory_store.get_run("bob", run["id"]) is None
+    assert factory_store.list_runs("bob", project["id"]) == []
+    updated = factory_store.update_run_step("alice", run["id"], run["steps"][0]["id"], "in_progress")
+    assert updated["status"] == "in_progress"
+    updated = factory_store.update_run_step("alice", run["id"], run["steps"][0]["id"], "completed", "Requirements approved")
+    assert updated["steps"][0]["output_summary"] == "Requirements approved"
+    updated = factory_store.update_run_step("alice", run["id"], run["steps"][1]["id"], "completed")
+    assert updated["status"] == "completed"
+    assert len(updated["logs"]) >= 3
+
+
+def test_factory_run_validation_and_cancel_are_record_only(tmp_path, monkeypatch):
+    import pytest
+    monkeypatch.setattr(factory_store, "DB_PATH", tmp_path / "factory.db")
+    project = factory_store.create_project("alice", "CRM", "crm")
+    with pytest.raises(ValueError):
+        factory_store.create_run("alice", project["id"], "Empty", "Objective", [])
+    with pytest.raises(ValueError):
+        factory_store.create_run("alice", project["id"], "Bad", "Objective", [{"title": " "}])
+    run = factory_store.create_run("alice", project["id"], "Review", "Review changes", [{"title": "Inspect diff"}])
+    cancelled = factory_store.cancel_run("alice", run["id"])
+    assert cancelled["status"] == "cancelled"
+    assert cancelled["steps"][0]["status"] == "skipped"
+    assert "No process was stopped" in cancelled["logs"][0]["message"]
+    with pytest.raises(ValueError):
+        factory_store.cancel_run("alice", run["id"])
