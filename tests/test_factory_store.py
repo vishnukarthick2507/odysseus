@@ -80,3 +80,40 @@ def test_factory_updates_validate_states_and_preserve_owner_scope(tmp_path, monk
     assert factory_store.update_task("bob", task["id"], {"status": "done"}) is None
     assert factory_store.get_project("bob", project["id"]) is None
     assert factory_store.update_project("alice", project["id"], {"status": "paused"})["status"] == "paused"
+
+
+def test_factory_audit_events_are_project_and_owner_scoped(tmp_path, monkeypatch):
+    monkeypatch.setattr(factory_store, "DB_PATH", tmp_path / "factory.db")
+
+    project = factory_store.create_project("alice", "School Portal", "school-portal")
+    event = factory_store.record_event(
+        "alice", project["id"], "task.created", "Task created", {"task_id": "task-1"}
+    )
+
+    assert event["event_type"] == "task.created"
+    assert factory_store.list_events("alice", project["id"])[0]["details"] == {"task_id": "task-1"}
+    assert factory_store.list_events("bob", project["id"]) == []
+    assert factory_store.list_events("alice", "another-project") == []
+
+
+def test_factory_audit_events_survive_project_deletion(tmp_path, monkeypatch):
+    monkeypatch.setattr(factory_store, "DB_PATH", tmp_path / "factory.db")
+
+    project = factory_store.create_project("alice", "CRM", "crm")
+    factory_store.record_event("alice", project["id"], "project.deleted", "Project deleted")
+
+    assert factory_store.delete_project("alice", project["id"])
+    events = factory_store.list_events("alice", project["id"])
+    assert len(events) == 1
+    assert events[0]["summary"] == "Project deleted"
+
+
+def test_factory_audit_event_limit_is_bounded(tmp_path, monkeypatch):
+    monkeypatch.setattr(factory_store, "DB_PATH", tmp_path / "factory.db")
+
+    project = factory_store.create_project("alice", "CRM", "crm")
+    for n in range(5):
+        factory_store.record_event("alice", project["id"], "test.event", f"Event {n}")
+
+    assert len(factory_store.list_events("alice", project["id"], 2)) == 2
+    assert len(factory_store.list_events("alice", project["id"], 0)) == 1
