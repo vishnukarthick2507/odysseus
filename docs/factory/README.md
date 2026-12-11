@@ -9,6 +9,8 @@ This is an incremental, local-first project-management layer built into Odysseus
 - The authenticated API is mounted at \`/api/factory\`.
 - Factory routes are restricted to administrators (or the explicitly configured single-user mode), using the existing Odysseus security policy.
 - The status endpoint explicitly reports \`execution_enabled: false\`.
+- Projects can provision an empty, owner-isolated workspace under \`DATA_DIR/factory_workspaces\`; the canonical path is registered against the project.
+- Workspace creation rejects symlinked roots and verifies resolved paths remain inside the managed directory. Provisioning does not grant agent access or execute code.
 
 ## API
 
@@ -20,6 +22,8 @@ This is an incremental, local-first project-management layer built into Odysseus
 | GET, POST | \`/api/factory/projects/{project_id}/tasks\` | List or create project tasks |
 | PATCH | \`/api/factory/tasks/{task_id}\` | Update a task |
 | GET, POST | \`/api/factory/projects/{project_id}/memory\` | Read or add project memory |
+| POST | \`/api/factory/projects/{project_id}/workspace\` | Provision an empty managed workspace |
+| GET | \`/api/factory/projects/{project_id}/workspace\` | Inspect workspace registration |
 
 Task states: \`backlog\`, \`planned\`, \`in_progress\`, \`blocked\`, \`review\`, \`done\`, \`cancelled\`.
 
@@ -27,7 +31,7 @@ Project states: \`active\`, \`paused\`, \`archived\`.
 
 ## Safety boundary
 
-This foundation does **not** create workspaces, run shell/Python commands, invoke agents, or enable autonomous code changes. Those capabilities must be added only after a separately reviewed workspace registry, approval model, and enforcing containment boundary are implemented and tested. Do not weaken Odysseus containment to make factory execution appear functional.
+Workspace provisioning creates only an empty directory under the application-managed root. This foundation does **not** mount workspaces into agents, run shell/Python commands, invoke agents, or enable autonomous code changes. Those capabilities must be added only after a separately reviewed workspace registry, approval model, and enforcing containment boundary are implemented and tested. Do not weaken Odysseus containment to make factory execution appear functional.
 
 ## Next implementation stages
 
