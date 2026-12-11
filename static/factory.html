@@ -9,7 +9,7 @@
 <body>
   <header class="topbar"><a class="brand" href="/">← Odysseus</a><div><span class="eyebrow">ODYSSEUS WORKSPACE</span><h1>Software Factory</h1></div><button id="refresh" class="button secondary">Refresh</button></header>
   <main>
-    <section class="intro"><div><p class="eyebrow">PROJECT CONTROL PLANE</p><h2>Build software with a clear plan.</h2><p class="muted">Manage independent projects, tasks and project notes. Automated code execution is intentionally disabled until secure workspace isolation is ready.</p></div><div class="status"><span class="dot"></span><span id="api-status">Connecting…</span></div></section>
+    <section class="intro"><div><p class="eyebrow">PROJECT CONTROL PLANE</p><h2>Build software with a clear plan.</h2><p class="muted">Manage independent projects, tasks and project notes. Automated code execution remains disabled until agent-to-workspace containment is independently validated.</p></div><div class="status"><span class="dot"></span><span id="api-status">Connecting…</span></div></section>
     <section class="stats"><article><span>Projects</span><strong id="project-count">—</strong></article><article><span>Open tasks</span><strong id="task-count">—</strong></article><article><span>Completed tasks</span><strong id="done-count">—</strong></article><article><span>Execution</span><strong class="safe">Disabled</strong></article></section>
     <section class="layout">
       <aside class="panel"><div class="panel-head"><h3>Projects</h3><button id="new-project" class="button">＋ New</button></div><div id="project-list" class="project-list"><p class="muted">Loading projects…</p></div></aside>
@@ -21,7 +21,7 @@
         </div>
       </section>
     </section>
-    <p class="footnote">Safety boundary: this dashboard stores project metadata only. It does not create folders, run shell commands, modify source code or deploy services.</p>
+    <p class="footnote">Safety boundary: workspace setup creates an empty managed directory only. The dashboard does not run shell commands, modify source code or deploy services.</p>
   </main>
   <dialog id="project-dialog"><form id="project-form" method="dialog"><div class="panel-head"><h3>New project</h3><button type="button" id="close-dialog" class="icon-button">×</button></div><label>Project name<input id="new-name" maxlength="120" placeholder="e.g. School Management System" required></label><label>Project ID (slug)<input id="new-slug" maxlength="63" placeholder="school-management-system" required pattern="[a-z0-9][a-z0-9-]{1,62}"></label><label>Description<textarea id="new-description" maxlength="4000" placeholder="What are we building?"></textarea></label><button class="button">Create project</button></form></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
