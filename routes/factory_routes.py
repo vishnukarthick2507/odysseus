@@ -110,6 +110,8 @@ def setup_factory_routes():
             raise HTTPException(status_code=404, detail=str(exc))
         except WorkspaceError as exc:
             raise HTTPException(status_code=409, detail=str(exc))
+        except OSError:
+            raise HTTPException(status_code=500, detail="Workspace directory could not be provisioned safely.")
 
     @router.get("/projects/{project_id}/workspace")
     def workspace(project_id: str, request: Request):
