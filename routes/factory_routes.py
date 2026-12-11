@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from src.auth_helpers import get_current_user
 from src.tool_security import owner_is_admin_or_single_user
 from src import factory_store as store
+from src.factory_workspace import WorkspaceError, provision_project_workspace, get_project_workspace
 
 
 class ProjectCreate(BaseModel):
@@ -98,6 +99,27 @@ def setup_factory_routes():
         if not store.delete_project(_owner(request), project_id):
             raise HTTPException(status_code=404, detail="Project not found.")
         return {"deleted": True}
+
+
+    @router.post("/projects/{project_id}/workspace", status_code=201)
+    def create_workspace(project_id: str, request: Request):
+        owner = _owner(request)
+        try:
+            return provision_project_workspace(owner, project_id)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except WorkspaceError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+
+    @router.get("/projects/{project_id}/workspace")
+    def workspace(project_id: str, request: Request):
+        try:
+            result = get_project_workspace(_owner(request), project_id)
+        except WorkspaceError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+        if result is None:
+            raise HTTPException(status_code=404, detail="Project not found.")
+        return result
 
     @router.get("/projects/{project_id}/tasks")
     def tasks(project_id: str, request: Request):
