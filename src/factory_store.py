@@ -139,6 +139,20 @@ def delete_project(owner: str, project_id: str):
         return cur.rowcount == 1
 
 
+
+def set_workspace_path(owner: str, project_id: str, workspace_path: str):
+    """Register a canonical managed workspace path for an owned project."""
+    initialize()
+    with _connect() as db:
+        db.execute(
+            "UPDATE factory_projects SET workspace_path=?, updated_at=? WHERE owner=? AND id=?",
+            (workspace_path, datetime.now(timezone.utc).isoformat(), owner, project_id),
+        )
+        return _dict(db.execute(
+            "SELECT * FROM factory_projects WHERE owner=? AND id=?", (owner, project_id)
+        ).fetchone())
+
+
 def list_tasks(owner: str, project_id: str):
     initialize()
     with _connect() as db:
