@@ -911,6 +911,10 @@ app.include_router(setup_cookbook_routes())
 from routes.workspace_routes import setup_workspace_routes
 app.include_router(setup_workspace_routes())
 
+# Software Development Factory (metadata control plane; execution remains disabled)
+from routes.factory_routes import setup_factory_routes
+app.include_router(setup_factory_routes())
+
 # Hardware model fitting (cookbook "What Fits?" tab)
 from routes.hwfit_routes import setup_hwfit_routes
 app.include_router(setup_hwfit_routes())
@@ -1017,6 +1021,12 @@ async def serve_notes(request: Request):
 @app.get("/calendar")
 async def serve_calendar(request: Request):
     return await serve_index(request)
+
+@app.get("/factory")
+async def serve_factory(request: Request):
+    """Serve the Software Development Factory control dashboard."""
+    factory_path = abs_join(BASE_DIR, "static/factory.html")
+    return serve_html_with_nonce(request, factory_path)
 
 # Per-tool deep-link routes — all serve the same SPA, the JS auto-opens
 # the matching modal based on window.location.pathname. Each route also
