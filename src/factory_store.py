@@ -1,0 +1,207 @@
+"""Owner-scoped persistence for the Odysseus Software Development Factory.
+
+This module stores factory metadata only. It never opens project workspaces,
+runs commands, or grants an agent filesystem access.
+"""
+import json
+import re
+import sqlite3
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Optional
+
+from src.constants import DATA_DIR
+
+DB_PATH = Path(DATA_DIR) / "factory.db"
+_SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,62}$")
+_PROJECT_STATES = {"active", "paused", "archived"}
+_TASK_STATES = {"backlog", "planned", "in_progress", "blocked", "review", "done", "cancelled"}
+
+
+@contextmanager
+def _connect():
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(str(DB_PATH), timeout=15)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.execute("PRAGMA busy_timeout=15000")
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def initialize():
+    with _connect() as db:
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS factory_projects (
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL, slug TEXT NOT NULL,
+            name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active', workspace_path TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+            updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+            UNIQUE(owner, slug)
+        );
+        CREATE INDEX IF NOT EXISTS ix_factory_projects_owner
+            ON factory_projects(owner, updated_at);
+        CREATE TABLE IF NOT EXISTS factory_tasks (
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL,
+            project_id TEXT NOT NULL REFERENCES factory_projects(id) ON DELETE CASCADE,
+            title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'backlog', priority INTEGER NOT NULL DEFAULT 3,
+            assigned_role TEXT, created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+            updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+        );
+        CREATE INDEX IF NOT EXISTS ix_factory_tasks_project
+            ON factory_tasks(owner, project_id, status, created_at);
+        CREATE TABLE IF NOT EXISTS factory_memory (
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL,
+            project_id TEXT NOT NULL REFERENCES factory_projects(id) ON DELETE CASCADE,
+            category TEXT NOT NULL DEFAULT 'note', content TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+        );
+        CREATE INDEX IF NOT EXISTS ix_factory_memory_project
+            ON factory_memory(owner, project_id, created_at);
+        """)
+
+
+def _dict(row):
+    return dict(row) if row else None
+
+
+def list_projects(owner: str):
+    initialize()
+    with _connect() as db:
+        return [dict(r) for r in db.execute(
+            "SELECT * FROM factory_projects WHERE owner=? ORDER BY updated_at DESC", (owner,)
+        ).fetchall()]
+
+
+def create_project(owner: str, name: str, slug: str, description: str = ""):
+    initialize()
+    slug = slug.strip().lower()
+    if not _SLUG.fullmatch(slug):
+        raise ValueError("Project slug must be 2-63 lowercase letters, numbers, or hyphens.")
+    project_id = str(uuid.uuid4())
+    with _connect() as db:
+        db.execute(
+            "INSERT INTO factory_projects(id,owner,slug,name,description) VALUES(?,?,?,?,?)",
+            (project_id, owner, slug, name.strip(), description.strip()),
+        )
+        return _dict(db.execute("SELECT * FROM factory_projects WHERE id=?", (project_id,)).fetchone())
+
+
+def get_project(owner: str, project_id: str):
+    initialize()
+    with _connect() as db:
+        return _dict(db.execute(
+            "SELECT * FROM factory_projects WHERE owner=? AND id=?", (owner, project_id)
+        ).fetchone())
+
+
+def update_project(owner: str, project_id: str, fields: dict):
+    allowed = {"name", "description", "status"}
+    changes = {k: v for k, v in fields.items() if k in allowed and v is not None}
+    if "status" in changes and changes["status"] not in _PROJECT_STATES:
+        raise ValueError("Invalid project status.")
+    if "name" in changes:
+        changes["name"] = changes["name"].strip()
+        if not changes["name"]:
+            raise ValueError("Project name cannot be empty.")
+    if not changes:
+        return get_project(owner, project_id)
+    changes["updated_at"] = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+    initialize()
+    with _connect() as db:
+        assignments = ", ".join(f"{key}=?" for key in changes)
+        db.execute(
+            f"UPDATE factory_projects SET {assignments} WHERE owner=? AND id=?",
+            (*changes.values(), owner, project_id),
+        )
+        return _dict(db.execute(
+            "SELECT * FROM factory_projects WHERE owner=? AND id=?", (owner, project_id)
+        ).fetchone())
+
+
+def delete_project(owner: str, project_id: str):
+    initialize()
+    with _connect() as db:
+        cur = db.execute("DELETE FROM factory_projects WHERE owner=? AND id=?", (owner, project_id))
+        return cur.rowcount == 1
+
+
+def list_tasks(owner: str, project_id: str):
+    initialize()
+    with _connect() as db:
+        return [dict(r) for r in db.execute(
+            "SELECT * FROM factory_tasks WHERE owner=? AND project_id=? ORDER BY priority, created_at",
+            (owner, project_id),
+        ).fetchall()]
+
+
+def create_task(owner: str, project_id: str, title: str, description: str = "",
+                priority: int = 3, assigned_role: Optional[str] = None):
+    initialize()
+    if not get_project(owner, project_id):
+        return None
+    if not 1 <= priority <= 5:
+        raise ValueError("Priority must be between 1 and 5.")
+    task_id = str(uuid.uuid4())
+    with _connect() as db:
+        db.execute(
+            """INSERT INTO factory_tasks(id,owner,project_id,title,description,priority,assigned_role)
+               VALUES(?,?,?,?,?,?,?)""",
+            (task_id, owner, project_id, title.strip(), description.strip(), priority, assigned_role),
+        )
+        return _dict(db.execute("SELECT * FROM factory_tasks WHERE id=?", (task_id,)).fetchone())
+
+
+def update_task(owner: str, task_id: str, fields: dict):
+    allowed = {"title", "description", "status", "priority", "assigned_role"}
+    changes = {k: v for k, v in fields.items() if k in allowed and v is not None}
+    if "status" in changes and changes["status"] not in _TASK_STATES:
+        raise ValueError("Invalid task status.")
+    if "priority" in changes and not 1 <= changes["priority"] <= 5:
+        raise ValueError("Priority must be between 1 and 5.")
+    if "title" in changes:
+        changes["title"] = changes["title"].strip()
+        if not changes["title"]:
+            raise ValueError("Task title cannot be empty.")
+    if not changes:
+        initialize()
+        with _connect() as db:
+            return _dict(db.execute("SELECT * FROM factory_tasks WHERE owner=? AND id=?",
+                                    (owner, task_id)).fetchone())
+    changes["updated_at"] = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+    initialize()
+    with _connect() as db:
+        assignments = ", ".join(f"{key}=?" for key in changes)
+        db.execute(f"UPDATE factory_tasks SET {assignments} WHERE owner=? AND id=?",
+                   (*changes.values(), owner, task_id))
+        return _dict(db.execute("SELECT * FROM factory_tasks WHERE owner=? AND id=?",
+                                (owner, task_id)).fetchone())
+
+
+def add_memory(owner: str, project_id: str, content: str, category: str = "note"):
+    initialize()
+    if not get_project(owner, project_id):
+        return None
+    memory_id = str(uuid.uuid4())
+    with _connect() as db:
+        db.execute("INSERT INTO factory_memory(id,owner,project_id,category,content) VALUES(?,?,?,?,?)",
+                   (memory_id, owner, project_id, category.strip() or "note", content.strip()))
+        return _dict(db.execute("SELECT * FROM factory_memory WHERE id=?", (memory_id,)).fetchone())
+
+
+def list_memory(owner: str, project_id: str):
+    initialize()
+    with _connect() as db:
+        return [dict(r) for r in db.execute(
+            "SELECT * FROM factory_memory WHERE owner=? AND project_id=? ORDER BY created_at DESC",
+            (owner, project_id),
+        ).fetchall()]
