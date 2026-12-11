@@ -35,8 +35,8 @@ Workspace provisioning creates only an empty directory under the application-man
 
 ## Next implementation stages
 
-1. Workspace registry with canonical path validation and per-project isolation.
-2. Activity/run history and richer project planning in the dashboard.
+1. Bind managed workspaces to an explicitly isolated, tested execution boundary; retain fail-closed enforcement.
+2. Activity/run history, audit records, and approval requests.
 3. Specialist role orchestration using the existing agent runtime, initially sequential on CPU-only hardware.
-4. Approval-gated execution, test/review cycles, and auditable run records.
+4. Approval-gated plan/code/test/review cycles.
 5. Windows desktop packaging after the web control plane stabilizes.
