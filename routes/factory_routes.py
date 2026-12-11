@@ -59,7 +59,7 @@ def setup_factory_routes():
     def status(request: Request):
         _owner(request)
         return {"enabled": True, "execution_enabled": False,
-                "capabilities": ["projects", "tasks", "project_memory", "managed_workspaces"],
+                "capabilities": ["projects", "tasks", "project_memory", "managed_workspaces", "audit_activity"],
                 "next_stage": "isolated_execution_boundary"}
 
     @router.get("/projects")
@@ -103,6 +103,9 @@ def setup_factory_routes():
     @router.delete("/projects/{project_id}")
     def delete_project(project_id: str, request: Request):
         owner = _owner(request)
+        if not store.get_project(owner, project_id):
+            raise HTTPException(status_code=404, detail="Project not found.")
+        store.record_event(owner, project_id, "project.deleted", "Project deleted")
         if not store.delete_project(owner, project_id):
             raise HTTPException(status_code=404, detail="Project not found.")
         return {"deleted": True}
