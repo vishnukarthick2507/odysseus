@@ -50,3 +50,33 @@ def test_factory_rejects_invalid_values(tmp_path, monkeypatch):
         factory_store.create_task("alice", project["id"], "   ")
     with pytest.raises(ValueError):
         factory_store.add_memory("alice", project["id"], "   ")
+
+
+def test_factory_rejects_duplicate_owner_slug_but_allows_other_owner(tmp_path, monkeypatch):
+    monkeypatch.setattr(factory_store, "DB_PATH", tmp_path / "factory.db")
+
+    import sqlite3
+    import pytest
+    factory_store.create_project("alice", "CRM", "crm")
+    with pytest.raises(sqlite3.IntegrityError):
+        factory_store.create_project("alice", "Another CRM", "crm")
+
+    other = factory_store.create_project("bob", "CRM", "crm")
+    assert other["owner"] == "bob"
+
+
+def test_factory_updates_validate_states_and_preserve_owner_scope(tmp_path, monkeypatch):
+    monkeypatch.setattr(factory_store, "DB_PATH", tmp_path / "factory.db")
+
+    import pytest
+    project = factory_store.create_project("alice", "CRM", "crm")
+    task = factory_store.create_task("alice", project["id"], "Build login")
+
+    with pytest.raises(ValueError):
+        factory_store.update_project("alice", project["id"], {"status": "running"})
+    with pytest.raises(ValueError):
+        factory_store.update_task("alice", task["id"], {"status": "running"})
+
+    assert factory_store.update_task("bob", task["id"], {"status": "done"}) is None
+    assert factory_store.get_project("bob", project["id"]) is None
+    assert factory_store.update_project("alice", project["id"], {"status": "paused"})["status"] == "paused"
