@@ -46,6 +46,17 @@ class MemoryCreate(BaseModel):
     category: str = Field(default="note", max_length=60)
 
 
+class ApprovalCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    request_type: str = Field(default="other", max_length=40)
+    description: str = Field(min_length=1, max_length=8000)
+
+
+class ApprovalDecision(BaseModel):
+    decision: str = Field(pattern="^(approved|rejected)$")
+    review_note: str = Field(default="", max_length=2000)
+
+
 def setup_factory_routes():
     router = APIRouter(prefix="/api/factory", tags=["factory"])
 
@@ -195,5 +206,41 @@ def setup_factory_routes():
         if not store.get_project(owner, project_id):
             raise HTTPException(status_code=404, detail="Project not found.")
         return {"events": store.list_events(owner, project_id, limit)}
+
+    @router.get("/projects/{project_id}/approvals")
+    def approvals(project_id: str, request: Request, limit: int = 50):
+        owner = _owner(request)
+        if not store.get_project(owner, project_id):
+            raise HTTPException(status_code=404, detail="Project not found.")
+        return {"approvals": store.list_approvals(owner, project_id, limit)}
+
+    @router.post("/projects/{project_id}/approvals", status_code=201)
+    def create_approval(project_id: str, body: ApprovalCreate, request: Request):
+        owner = _owner(request)
+        try:
+            item = store.create_approval(owner, project_id, body.title, body.request_type,
+                                         body.description, owner)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if not item:
+            raise HTTPException(status_code=404, detail="Project not found.")
+        store.record_event(owner, project_id, "approval.requested", "Approval requested",
+                           {"approval_id": item["id"], "request_type": item["request_type"]})
+        return item
+
+    @router.patch("/approvals/{approval_id}")
+    def decide_approval(approval_id: str, body: ApprovalDecision, request: Request):
+        owner = _owner(request)
+        try:
+            item = store.decide_approval(owner, approval_id, owner,
+                                         body.decision, body.review_note)
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+        if not item:
+            raise HTTPException(status_code=404, detail="Approval request not found.")
+        store.record_event(owner, item["project_id"], "approval." + item["status"],
+                           "Approval " + item["status"],
+                           {"approval_id": item["id"], "review_note": item["review_note"]})
+        return item
 
     return router
