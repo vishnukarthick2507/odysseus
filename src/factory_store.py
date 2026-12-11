@@ -68,6 +68,15 @@ def initialize():
         );
         CREATE INDEX IF NOT EXISTS ix_factory_memory_project
             ON factory_memory(owner, project_id, created_at);
+        CREATE TABLE IF NOT EXISTS factory_events (
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL,
+            project_id TEXT NOT NULL REFERENCES factory_projects(id) ON DELETE CASCADE,
+            event_type TEXT NOT NULL, summary TEXT NOT NULL,
+            details_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+        );
+        CREATE INDEX IF NOT EXISTS ix_factory_events_project
+            ON factory_events(owner, project_id, created_at DESC);
         """)
 
 
@@ -229,3 +238,43 @@ def list_memory(owner: str, project_id: str):
             "SELECT * FROM factory_memory WHERE owner=? AND project_id=? ORDER BY created_at DESC",
             (owner, project_id),
         ).fetchall()]
+
+
+def record_event(owner: str, project_id: str, event_type: str, summary: str, details: Optional[dict] = None):
+    """Append an owner-scoped audit event for a project."""
+    if not event_type.strip() or not summary.strip():
+        raise ValueError("Event type and summary cannot be empty.")
+    initialize()
+    if not get_project(owner, project_id):
+        return None
+    event_id = str(uuid.uuid4())
+    with _connect() as db:
+        db.execute(
+            """INSERT INTO factory_events(id,owner,project_id,event_type,summary,details_json)
+               VALUES(?,?,?,?,?,?)""",
+            (event_id, owner, project_id, event_type.strip()[:80], summary.strip()[:500],
+             json.dumps(details or {}, ensure_ascii=False, separators=(",", ":"))),
+        )
+        return _dict(db.execute("SELECT * FROM factory_events WHERE id=?", (event_id,)).fetchone())
+
+
+def list_events(owner: str, project_id: str, limit: int = 50):
+    """Return recent audit events, never crossing owner or project boundaries."""
+    initialize()
+    limit = max(1, min(int(limit), 100))
+    with _connect() as db:
+        rows = db.execute(
+            """SELECT * FROM factory_events WHERE owner=? AND project_id=?
+               ORDER BY created_at DESC, rowid DESC LIMIT ?""",
+            (owner, project_id, limit),
+        ).fetchall()
+    result = []
+    for row in rows:
+        item = dict(row)
+        try:
+            item["details"] = json.loads(item.pop("details_json"))
+        except (TypeError, ValueError):
+            item["details"] = {}
+            item.pop("details_json", None)
+        result.append(item)
+    return result
