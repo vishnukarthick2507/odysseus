@@ -1022,6 +1022,12 @@ async def serve_notes(request: Request):
 async def serve_calendar(request: Request):
     return await serve_index(request)
 
+@app.get("/factory")
+async def serve_factory(request: Request):
+    """Serve the Software Development Factory control dashboard."""
+    factory_path = abs_join(BASE_DIR, "static/factory.html")
+    return serve_html_with_nonce(request, factory_path)
+
 # Per-tool deep-link routes — all serve the same SPA, the JS auto-opens
 # the matching modal based on window.location.pathname. Each route also
 # gets a unique favicon + page title via inline script in index.html so
