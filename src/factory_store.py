@@ -7,6 +7,7 @@ import json
 import re
 import sqlite3
 import uuid
+from datetime import datetime, timezone
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
@@ -84,6 +85,9 @@ def list_projects(owner: str):
 
 def create_project(owner: str, name: str, slug: str, description: str = ""):
     initialize()
+    name = name.strip()
+    if not name:
+        raise ValueError("Project name cannot be empty.")
     slug = slug.strip().lower()
     if not _SLUG.fullmatch(slug):
         raise ValueError("Project slug must be 2-63 lowercase letters, numbers, or hyphens.")
@@ -115,7 +119,7 @@ def update_project(owner: str, project_id: str, fields: dict):
             raise ValueError("Project name cannot be empty.")
     if not changes:
         return get_project(owner, project_id)
-    changes["updated_at"] = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+    changes["updated_at"] = datetime.now(timezone.utc).isoformat()
     initialize()
     with _connect() as db:
         assignments = ", ".join(f"{key}=?" for key in changes)
@@ -147,6 +151,9 @@ def list_tasks(owner: str, project_id: str):
 def create_task(owner: str, project_id: str, title: str, description: str = "",
                 priority: int = 3, assigned_role: Optional[str] = None):
     initialize()
+    title = title.strip()
+    if not title:
+        raise ValueError("Task title cannot be empty.")
     if not get_project(owner, project_id):
         return None
     if not 1 <= priority <= 5:
@@ -177,7 +184,7 @@ def update_task(owner: str, task_id: str, fields: dict):
         with _connect() as db:
             return _dict(db.execute("SELECT * FROM factory_tasks WHERE owner=? AND id=?",
                                     (owner, task_id)).fetchone())
-    changes["updated_at"] = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat()
+    changes["updated_at"] = datetime.now(timezone.utc).isoformat()
     initialize()
     with _connect() as db:
         assignments = ", ".join(f"{key}=?" for key in changes)
@@ -188,6 +195,9 @@ def update_task(owner: str, task_id: str, fields: dict):
 
 
 def add_memory(owner: str, project_id: str, content: str, category: str = "note"):
+    content = content.strip()
+    if not content:
+        raise ValueError("Memory content cannot be empty.")
     initialize()
     if not get_project(owner, project_id):
         return None
