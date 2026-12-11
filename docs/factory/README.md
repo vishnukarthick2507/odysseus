@@ -32,7 +32,7 @@ This foundation does **not** create workspaces, run shell/Python commands, invok
 ## Next implementation stages
 
 1. Workspace registry with canonical path validation and per-project isolation.
-2. Dashboard UI for projects, tasks, memory, and activity.
+2. Activity/run history and richer project planning in the dashboard.
 3. Specialist role orchestration using the existing agent runtime, initially sequential on CPU-only hardware.
 4. Approval-gated execution, test/review cycles, and auditable run records.
 5. Windows desktop packaging after the web control plane stabilizes.
