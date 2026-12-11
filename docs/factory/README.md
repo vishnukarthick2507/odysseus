@@ -36,7 +36,7 @@ Workspace provisioning creates only an empty directory under the application-man
 ## Next implementation stages
 
 1. Bind managed workspaces to an explicitly isolated, tested execution boundary; retain fail-closed enforcement.
-2. Approval requests and immutable run records; current activity history is an audit log only and does not authorize execution.
+2. Immutable run records and explicit, separately scoped execution grants. Approval records currently do not authorize execution.
 3. Specialist role orchestration using the existing agent runtime, initially sequential on CPU-only hardware.
 4. Approval-gated plan/code/test/review cycles.
 5. Windows desktop packaging after the web control plane stabilizes.
