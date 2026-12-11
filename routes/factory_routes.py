@@ -57,6 +57,24 @@ class ApprovalDecision(BaseModel):
     review_note: str = Field(default="", max_length=2000)
 
 
+
+class RunStepInput(BaseModel):
+    role: str = Field(default="Factory", max_length=80)
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(default="", max_length=2000)
+
+
+class RunCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    objective: str = Field(min_length=1, max_length=8000)
+    steps: list[RunStepInput] = Field(min_length=1, max_length=30)
+
+
+class RunStepUpdate(BaseModel):
+    status: str = Field(pattern="^(pending|in_progress|completed|failed|skipped)$")
+    output_summary: str = Field(default="", max_length=4000)
+    error_summary: str = Field(default="", max_length=4000)
+
 def setup_factory_routes():
     router = APIRouter(prefix="/api/factory", tags=["factory"])
 
@@ -70,7 +88,7 @@ def setup_factory_routes():
     def status(request: Request):
         _owner(request)
         return {"enabled": True, "execution_enabled": False,
-                "capabilities": ["projects", "tasks", "project_memory", "managed_workspaces", "audit_activity"],
+                "capabilities": ["projects", "tasks", "project_memory", "managed_workspaces", "audit_activity", "run_tracking"],
                 "next_stage": "isolated_execution_boundary"}
 
     @router.get("/projects")
@@ -206,6 +224,47 @@ def setup_factory_routes():
         if not store.get_project(owner, project_id):
             raise HTTPException(status_code=404, detail="Project not found.")
         return {"events": store.list_events(owner, project_id, limit)}
+
+
+    @router.get("/projects/{project_id}/runs")
+    def runs(project_id: str, request: Request, limit: int = 25):
+        owner = _owner(request)
+        if not store.get_project(owner, project_id): raise HTTPException(status_code=404, detail="Project not found.")
+        return {"runs": store.list_runs(owner, project_id, limit)}
+
+    @router.post("/projects/{project_id}/runs", status_code=201)
+    def create_run(project_id: str, body: RunCreate, request: Request):
+        owner = _owner(request)
+        try:
+            item = store.create_run(owner, project_id, body.title, body.objective, [x.model_dump() for x in body.steps])
+        except ValueError as exc: raise HTTPException(status_code=400, detail=str(exc))
+        if not item: raise HTTPException(status_code=404, detail="Project not found.")
+        store.record_event(owner, project_id, "run.plan_created", "Run plan created", {"run_id": item["id"], "step_count": len(item["steps"])})
+        return item
+
+    @router.get("/runs/{run_id}")
+    def get_run(run_id: str, request: Request):
+        item=store.get_run(_owner(request),run_id)
+        if not item: raise HTTPException(status_code=404,detail="Run not found.")
+        return item
+
+    @router.patch("/runs/{run_id}/steps/{step_id}")
+    def update_run_step(run_id: str, step_id: str, body: RunStepUpdate, request: Request):
+        owner=_owner(request)
+        try: item=store.update_run_step(owner,run_id,step_id,body.status,body.output_summary,body.error_summary)
+        except ValueError as exc: raise HTTPException(status_code=409,detail=str(exc))
+        if not item: raise HTTPException(status_code=404,detail="Run or step not found.")
+        store.record_event(owner,item["project_id"],"run.step_updated","Run step status recorded",{"run_id":run_id,"step_id":step_id,"status":body.status})
+        return item
+
+    @router.post("/runs/{run_id}/cancel")
+    def cancel_run(run_id: str, request: Request):
+        owner=_owner(request)
+        try: item=store.cancel_run(owner,run_id)
+        except ValueError as exc: raise HTTPException(status_code=409,detail=str(exc))
+        if not item: raise HTTPException(status_code=404,detail="Run not found.")
+        store.record_event(owner,item["project_id"],"run.cancelled","Run tracker cancelled",{"run_id":run_id})
+        return item
 
     @router.get("/projects/{project_id}/approvals")
     def approvals(project_id: str, request: Request, limit: int = 50):
