@@ -1,0 +1,52 @@
+from src import factory_store
+
+
+def test_factory_projects_are_owner_scoped(tmp_path, monkeypatch):
+    monkeypatch.setattr(factory_store, "DB_PATH", tmp_path / "factory.db")
+
+    project = factory_store.create_project("alice", "School Portal", "school-portal")
+    assert project["name"] == "School Portal"
+    assert factory_store.get_project("alice", project["id"])["id"] == project["id"]
+    assert factory_store.get_project("bob", project["id"]) is None
+    assert factory_store.list_projects("bob") == []
+
+
+def test_factory_tasks_and_memory_are_project_scoped(tmp_path, monkeypatch):
+    monkeypatch.setattr(factory_store, "DB_PATH", tmp_path / "factory.db")
+
+    project = factory_store.create_project("alice", "CRM", "crm")
+    task = factory_store.create_task("alice", project["id"], "Create login flow", priority=2)
+    memory = factory_store.add_memory("alice", project["id"], "Use email OTP", "decision")
+
+    assert task["status"] == "backlog"
+    assert task["priority"] == 2
+    assert factory_store.update_task("alice", task["id"], {"status": "in_progress"})["status"] == "in_progress"
+    assert factory_store.list_tasks("bob", project["id"]) == []
+    assert factory_store.list_memory("bob", project["id"]) == []
+    assert factory_store.list_memory("alice", project["id"])[0]["id"] == memory["id"]
+
+
+def test_factory_project_delete_cascades_metadata(tmp_path, monkeypatch):
+    monkeypatch.setattr(factory_store, "DB_PATH", tmp_path / "factory.db")
+
+    project = factory_store.create_project("alice", "CRM", "crm")
+    task = factory_store.create_task("alice", project["id"], "Create login flow")
+    factory_store.add_memory("alice", project["id"], "Use email OTP")
+
+    assert factory_store.delete_project("alice", project["id"]) is True
+    assert factory_store.delete_project("alice", project["id"]) is False
+    assert factory_store.list_tasks("alice", project["id"]) == []
+    assert factory_store.list_memory("alice", project["id"]) == []
+
+
+def test_factory_rejects_invalid_values(tmp_path, monkeypatch):
+    monkeypatch.setattr(factory_store, "DB_PATH", tmp_path / "factory.db")
+
+    import pytest
+    with pytest.raises(ValueError):
+        factory_store.create_project("alice", "Bad slug", "Bad Slug")
+    project = factory_store.create_project("alice", "CRM", "crm")
+    with pytest.raises(ValueError):
+        factory_store.create_task("alice", project["id"], "   ")
+    with pytest.raises(ValueError):
+        factory_store.add_memory("alice", project["id"], "   ")
