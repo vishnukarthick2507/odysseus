@@ -911,6 +911,10 @@ app.include_router(setup_cookbook_routes())
 from routes.workspace_routes import setup_workspace_routes
 app.include_router(setup_workspace_routes())
 
+# Software Development Factory (metadata control plane; execution remains disabled)
+from routes.factory_routes import setup_factory_routes
+app.include_router(setup_factory_routes())
+
 # Hardware model fitting (cookbook "What Fits?" tab)
 from routes.hwfit_routes import setup_hwfit_routes
 app.include_router(setup_hwfit_routes())
