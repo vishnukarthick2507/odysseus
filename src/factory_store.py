@@ -77,6 +77,17 @@ def initialize():
         );
         CREATE INDEX IF NOT EXISTS ix_factory_events_project
             ON factory_events(owner, project_id, created_at DESC);
+        CREATE TABLE IF NOT EXISTS factory_approvals (
+            id TEXT PRIMARY KEY, owner TEXT NOT NULL, project_id TEXT NOT NULL,
+            title TEXT NOT NULL, request_type TEXT NOT NULL, description TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending',
+            requested_by TEXT NOT NULL, reviewed_by TEXT,
+            review_note TEXT,
+            created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+            reviewed_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS ix_factory_approvals_project
+            ON factory_approvals(owner, project_id, status, created_at DESC);
         """)
 
 
@@ -278,3 +289,71 @@ def list_events(owner: str, project_id: str, limit: int = 50):
             item.pop("details_json", None)
         result.append(item)
     return result
+
+
+_APPROVAL_TYPES = {"plan_review", "file_change", "workspace_access", "dependency_change",
+                   "test_execution", "deployment", "other"}
+_APPROVAL_STATES = {"pending", "approved", "rejected", "cancelled"}
+
+
+def create_approval(owner: str, project_id: str, title: str, request_type: str,
+                    description: str, requested_by: str):
+    """Create a review request. It is a record only and never dispatches work."""
+    title = title.strip()
+    description = description.strip()
+    request_type = request_type.strip()
+    if not title or not description:
+        raise ValueError("Approval title and description cannot be empty.")
+    if request_type not in _APPROVAL_TYPES:
+        raise ValueError("Invalid approval request type.")
+    if not get_project(owner, project_id):
+        return None
+    approval_id = str(uuid.uuid4())
+    with _connect() as db:
+        db.execute(
+            """INSERT INTO factory_approvals
+               (id,owner,project_id,title,request_type,description,requested_by)
+               VALUES(?,?,?,?,?,?,?)""",
+            (approval_id, owner, project_id, title[:160], request_type,
+             description[:8000], requested_by[:120]),
+        )
+        return _dict(db.execute("SELECT * FROM factory_approvals WHERE id=?",
+                                (approval_id,)).fetchone())
+
+
+def list_approvals(owner: str, project_id: str, limit: int = 50):
+    initialize()
+    limit = max(1, min(int(limit), 100))
+    with _connect() as db:
+        return [dict(row) for row in db.execute(
+            """SELECT * FROM factory_approvals WHERE owner=? AND project_id=?
+               ORDER BY created_at DESC, rowid DESC LIMIT ?""",
+            (owner, project_id, limit),
+        ).fetchall()]
+
+
+def decide_approval(owner: str, approval_id: str, reviewer: str,
+                    decision: str, review_note: str = ""):
+    """One-way decision from pending; decisions cannot be edited or replayed."""
+    if decision not in {"approved", "rejected"}:
+        raise ValueError("Decision must be approved or rejected.")
+    initialize()
+    with _connect() as db:
+        row = db.execute(
+            "SELECT * FROM factory_approvals WHERE owner=? AND id=?",
+            (owner, approval_id),
+        ).fetchone()
+        if not row:
+            return None
+        if row["status"] != "pending":
+            raise ValueError("This approval request has already been decided.")
+        now = datetime.now(timezone.utc).isoformat()
+        db.execute(
+            """UPDATE factory_approvals SET status=?, reviewed_by=?, review_note=?, reviewed_at=?
+               WHERE owner=? AND id=? AND status='pending'""",
+            (decision, reviewer[:120], review_note.strip()[:2000], now, owner, approval_id),
+        )
+        return _dict(db.execute(
+            "SELECT * FROM factory_approvals WHERE owner=? AND id=?",
+            (owner, approval_id),
+        ).fetchone())
