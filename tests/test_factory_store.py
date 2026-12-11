@@ -117,3 +117,40 @@ def test_factory_audit_event_limit_is_bounded(tmp_path, monkeypatch):
 
     assert len(factory_store.list_events("alice", project["id"], 2)) == 2
     assert len(factory_store.list_events("alice", project["id"], 0)) == 1
+
+
+def test_factory_approval_requests_are_owner_scoped_and_one_way(tmp_path, monkeypatch):
+    monkeypatch.setattr(factory_store, "DB_PATH", tmp_path / "factory.db")
+
+    project = factory_store.create_project("alice", "School Portal", "school-portal")
+    approval = factory_store.create_approval(
+        "alice", project["id"], "Review database plan", "plan_review",
+        "Review proposed tables and indexes.", "alice"
+    )
+    assert approval["status"] == "pending"
+    assert factory_store.list_approvals("bob", project["id"]) == []
+    assert factory_store.decide_approval("bob", approval["id"], "bob", "approved") is None
+
+    decided = factory_store.decide_approval(
+        "alice", approval["id"], "alice", "approved", "Reviewed; record only."
+    )
+    assert decided["status"] == "approved"
+    assert decided["reviewed_by"] == "alice"
+    assert decided["review_note"] == "Reviewed; record only."
+    import pytest
+    with pytest.raises(ValueError):
+        factory_store.decide_approval("alice", approval["id"], "alice", "rejected")
+
+
+def test_factory_approval_validation_and_project_isolation(tmp_path, monkeypatch):
+    monkeypatch.setattr(factory_store, "DB_PATH", tmp_path / "factory.db")
+
+    import pytest
+    project = factory_store.create_project("alice", "CRM", "crm")
+    with pytest.raises(ValueError):
+        factory_store.create_approval("alice", project["id"], " ", "other", "Details", "alice")
+    with pytest.raises(ValueError):
+        factory_store.create_approval("alice", project["id"], "Test", "run_everything", "Details", "alice")
+    assert factory_store.create_approval(
+        "alice", "missing", "Test", "other", "Details", "alice"
+    ) is None
